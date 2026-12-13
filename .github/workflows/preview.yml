@@ -1,0 +1,102 @@
+# Vista previa de enduranceco.es -> https://preview.enduranceco.es
+# Takes branch `preview` of vincent2580/enduranceco-web (public repo: no token needed), marks every page noindex,
+# adds the «VISTA PREVIA» banner, removes CNAME and deploys it to this repo's GitHub Pages.
+#
+# When it runs:
+#   - every 10 minutes (schedule; GitHub can start scheduled runs late, sometimes 10-30 min, and pauses schedules in
+#     public repos after 60 days without commits - then press "Enable workflow" in the Actions tab)
+#   - by hand: Actions -> preview -> "Run workflow"   or   gh workflow run preview.yml -R vincent2580/enduranceco-preview
+# Each run first compares the SHA of `preview` with preview-sha.txt on the live preview and stops if it is already there
+# (input "force" redeploys anyway).
+# Why there is no trigger from enduranceco-web: a cross-repo dispatch needs a personal token stored as a secret there;
+# the schedule + the button + Smith's dispatch cover it without any token.
+name: preview
+
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Publicar aunque ese commit ya esté en la vista previa"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  SOURCE_REPO: vincent2580/enduranceco-web
+  SOURCE_REF: preview
+  PREVIEW_URL: ${{ vars.PREVIEW_URL || 'https://preview.enduranceco.es' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      sha: ${{ steps.src.outputs.sha }}
+      deploy: ${{ steps.cmp.outputs.deploy }}
+    steps:
+      - name: SHA of the preview branch
+        id: src
+        run: |
+          set -euo pipefail
+          sha=$(git ls-remote "https://github.com/${SOURCE_REPO}.git" "refs/heads/${SOURCE_REF}" | cut -f1)
+          if [ -z "$sha" ]; then echo "::error::branch ${SOURCE_REF} not found in ${SOURCE_REPO}"; exit 1; fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "source: ${SOURCE_REPO}@${SOURCE_REF} = $sha"
+      - name: Already live?
+        id: cmp
+        env:
+          SHA: ${{ steps.src.outputs.sha }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -uo pipefail
+          live=$(curl -fsS --max-time 15 "${PREVIEW_URL}/preview-sha.txt?t=$(date +%s)" 2>/dev/null | tr -d '[:space:]' || true)
+          echo "live preview: ${live:-<none>}"
+          if [ "$FORCE" != "true" ] && [ "$live" = "$SHA" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"; echo "Already live: nothing to do."
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: check
+    if: needs.check.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Fetch enduranceco-web at that SHA
+        env:
+          SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git init -q site
+          git -C site fetch -q --depth 1 "https://github.com/${SOURCE_REPO}.git" "$SHA"
+          git -C site checkout -q FETCH_HEAD
+          rm -rf site/.git site/.github
+      - name: Mark as preview (noindex + banner, no CNAME)
+        run: python3 tools/make_preview.py site "${{ needs.check.outputs.sha }}"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5
+      - name: Summary
+        run: |
+          echo "Vista previa publicada: ${PREVIEW_URL}/ (enduranceco-web@${{ needs.check.outputs.sha }})" >> "$GITHUB_STEP_SUMMARY"

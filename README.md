@@ -9,6 +9,12 @@ Aquí no se edita nada a mano. Este repositorio solo publica, con GitHub Pages, 
 - `robots.txt` bloquea todo y no hay `CNAME` (el dominio `preview.enduranceco.es` está en Settings → Pages);
 - `preview-sha.txt` dice qué commit de `enduranceco-web` se está viendo.
 
+## Vista previa de Alejandro
+Si existe la rama **`preview-alejandro`** en `enduranceco-web`, se publica también en
+**https://preview.enduranceco.es/alejandro/**, con los enlaces adaptados a esa carpeta y la etiqueta
+«VISTA PREVIA de Alejandro». Así Alejandro (y su Claude) prueba cambios sin mezclarlos con la vista previa común.
+Se actualiza con el mismo workflow (cada 10 min o con «Run workflow»).
+
 ## Cuándo se actualiza
 - **Sola, cada 10 minutos** (`.github/workflows/preview.yml`). GitHub a veces arranca estas ejecuciones con retraso
   (10–30 min). Si el commit ya está publicado, la ejecución termina sin hacer nada.
@@ -28,4 +34,4 @@ Las reglas completas están en `CLAUDE.md` y `.claude/skills/enduranceco-web/SKI
 
 ## Archivos
 - `.github/workflows/preview.yml` – comprueba el commit de `preview`, lo descarga (repositorio público, sin token), lo marca y lo publica.
-- `tools/make_preview.py` – añade `noindex` y la etiqueta, quita `CNAME`, escribe `robots.txt` y `preview-sha.txt`.
+- `tools/make_preview.py` – añade `noindex` y la etiqueta, quita `CNAME`, escribe `robots.txt` y `preview-sha.txt`; con `--prefix /alejandro` adapta los enlaces a esa carpeta.

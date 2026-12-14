@@ -1,6 +1,8 @@
 # Vista previa de enduranceco.es -> https://preview.enduranceco.es
 # Takes branch `preview` of vincent2580/enduranceco-web (public repo: no token needed), marks every page noindex,
 # adds the «VISTA PREVIA» banner, removes CNAME and deploys it to this repo's GitHub Pages.
+# Alejandro's own preview: branch `preview-alejandro` (if it exists) goes to https://preview.enduranceco.es/alejandro/
+# (links rewritten to that folder). The shared preview at the root is not affected.
 #
 # When it runs:
 #   - every 10 minutes (schedule; GitHub can start scheduled runs late, sometimes 10-30 min, and pauses schedules in
@@ -32,6 +34,7 @@ concurrency:
 env:
   SOURCE_REPO: vincent2580/enduranceco-web
   SOURCE_REF: preview
+  ALEJANDRO_REF: preview-alejandro
   PREVIEW_URL: ${{ vars.PREVIEW_URL || 'https://preview.enduranceco.es' }}
 
 jobs:
@@ -40,6 +43,7 @@ jobs:
     timeout-minutes: 3
     outputs:
       sha: ${{ steps.src.outputs.sha }}
+      sha_alejandro: ${{ steps.src.outputs.sha_alejandro }}
       deploy: ${{ steps.cmp.outputs.deploy }}
     steps:
       - name: SHA of the preview branch
@@ -50,16 +54,21 @@ jobs:
           if [ -z "$sha" ]; then echo "::error::branch ${SOURCE_REF} not found in ${SOURCE_REPO}"; exit 1; fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "source: ${SOURCE_REPO}@${SOURCE_REF} = $sha"
+          sha_a=$(git ls-remote "https://github.com/${SOURCE_REPO}.git" "refs/heads/${ALEJANDRO_REF}" | cut -f1)
+          echo "sha_alejandro=$sha_a" >> "$GITHUB_OUTPUT"
+          echo "source: ${SOURCE_REPO}@${ALEJANDRO_REF} = ${sha_a:-<no branch>}"
       - name: Already live?
         id: cmp
         env:
           SHA: ${{ steps.src.outputs.sha }}
+          SHA_A: ${{ steps.src.outputs.sha_alejandro }}
           FORCE: ${{ inputs.force || false }}
         run: |
           set -uo pipefail
           live=$(curl -fsS --max-time 15 "${PREVIEW_URL}/preview-sha.txt?t=$(date +%s)" 2>/dev/null | tr -d '[:space:]' || true)
-          echo "live preview: ${live:-<none>}"
-          if [ "$FORCE" != "true" ] && [ "$live" = "$SHA" ]; then
+          live_a=$(curl -fsS --max-time 15 "${PREVIEW_URL}/alejandro/preview-sha.txt?t=$(date +%s)" 2>/dev/null | tr -d '[:space:]' || true)
+          echo "live preview: ${live:-<none>} · alejandro: ${live_a:-<none>}"
+          if [ "$FORCE" != "true" ] && [ "$live" = "$SHA" ] && [ "$live_a" = "$SHA_A" ]; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"; echo "Already live: nothing to do."
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
@@ -92,6 +101,18 @@ jobs:
           rm -rf site/.git site/.github
       - name: Mark as preview (noindex + banner, no CNAME)
         run: python3 tools/make_preview.py site "${{ needs.check.outputs.sha }}"
+      - name: Alejandro's preview in /alejandro/
+        if: needs.check.outputs.sha_alejandro != ''
+        env:
+          SHA_A: ${{ needs.check.outputs.sha_alejandro }}
+        run: |
+          set -euo pipefail
+          git init -q alej
+          git -C alej fetch -q --depth 1 "https://github.com/${SOURCE_REPO}.git" "$SHA_A"
+          git -C alej checkout -q FETCH_HEAD
+          rm -rf alej/.git alej/.github site/alejandro
+          python3 tools/make_preview.py alej "$SHA_A" --prefix /alejandro --label "de Alejandro"
+          mv alej site/alejandro
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
@@ -100,3 +121,4 @@ jobs:
       - name: Summary
         run: |
           echo "Vista previa publicada: ${PREVIEW_URL}/ (enduranceco-web@${{ needs.check.outputs.sha }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "Vista previa de Alejandro: ${PREVIEW_URL}/alejandro/ (${{ needs.check.outputs.sha_alejandro || 'sin rama preview-alejandro' }})" >> "$GITHUB_STEP_SUMMARY"

@@ -7,6 +7,8 @@
 --prefix: the copy will be served under that folder (e.g. https://preview.enduranceco.es/alejandro/), so every
 root-absolute link (href="/…", src="/…", srcset, url(/…)) in the HTML is rewritten to start with the prefix.
 --label: extra words for the banner («VISTA PREVIA de Alejandro · …»).
+--hide-banner: keep the banner in the HTML (with the commit, for reference) but do not show it on screen
+  (Alejandro, 28 dic 2026: it covered content on his preview). The pages stay noindex either way.
 
 - every HTML page: <meta name="robots" content="noindex,nofollow"> (replaces an existing robots meta or adds one)
   and a small fixed banner «VISTA PREVIA · no es la web publicada · <sha>» right after <body>
@@ -53,7 +55,7 @@ def add_prefix(text, prefix):
     return RX_SRCSET.sub(fix_srcset, text)
 
 
-def patch_html(text, sha, prefix="", label=""):
+def patch_html(text, sha, prefix="", label="", hide=False):
     if prefix:
         text = add_prefix(text, prefix)
     if RX_ROBOTS.search(text):
@@ -63,6 +65,8 @@ def patch_html(text, sha, prefix="", label=""):
     else:
         text = ROBOTS_META + "\n" + text
     banner = BANNER.format(sha=sha[:7], label=(" " + label) if label else "")
+    if hide:
+        banner = banner.replace('style="position:fixed;', 'hidden style="display:none;position:fixed;', 1)
     if 'id="vista-previa"' not in text:
         if RX_BODY.search(text):
             text = RX_BODY.sub(lambda m: m.group(0) + "\n" + banner, text, count=1)
@@ -73,6 +77,9 @@ def patch_html(text, sha, prefix="", label=""):
 
 def main():
     args = sys.argv[1:]
+    hide = "--hide-banner" in args
+    if hide:
+        args.remove("--hide-banner")
     opts = {"--prefix": "", "--label": ""}
     for k in list(opts):
         if k in args:
@@ -98,7 +105,7 @@ def main():
                 with open(p, encoding="utf-8", errors="surrogateescape") as fh:
                     text = fh.read()
                 with open(p, "w", encoding="utf-8", errors="surrogateescape") as fh:
-                    fh.write(patch_html(text, sha, prefix, label))
+                    fh.write(patch_html(text, sha, prefix, label, hide))
                 pages += 1
     cname = os.path.join(site, "CNAME")
     if os.path.exists(cname):

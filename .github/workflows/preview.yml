@@ -111,7 +111,7 @@ jobs:
           git -C alej fetch -q --depth 1 "https://github.com/${SOURCE_REPO}.git" "$SHA_A"
           git -C alej checkout -q FETCH_HEAD
           rm -rf alej/.git alej/.github site/alejandro
-          python3 tools/make_preview.py alej "$SHA_A" --prefix /alejandro --label "de Alejandro"
+          python3 tools/make_preview.py alej "$SHA_A" --prefix /alejandro --label "de Alejandro" --hide-banner
           mv alej site/alejandro
       - uses: actions/upload-pages-artifact@v5
         with:
